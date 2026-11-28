@@ -16,6 +16,14 @@ can inspect and run the complete verification path without an NDA.
 verification, head-anchor completeness checks, signed multi-platform releases,
 reproducible builds, and a weekly trust-chain canary are implemented.
 
+## Choose your verification path
+
+- [AtlaSent Proof](https://console.atlasent.io/verify/audit) — browser-based evidence-package check; see the tool's stated scope.
+- This repository — standalone CLI, documented trust model and independently inspectable verification.
+- [Public verification material](https://github.com/AtlaSent/atlasent-keys) — verification keys and trust-root resources; validate the appropriate trust material for your environment.
+
+A valid signature and chain establish only the evidence properties that the verifier actually checks. They do not establish an unrecorded native effect, the truth of every input assertion, regulatory compliance, or an organization's complete control coverage.
+
 ## Build
 
 ```bash
