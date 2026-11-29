@@ -107,7 +107,11 @@ layer (ADR CROSS-043, `--reconcile-with`) registers its own separate family —
 `CROSS_RUNTIME_POST_REVOCATION_VALIDITY`,
 `RECONCILIATION_REVOCATION_TIMESTAMP_UNAVAILABLE`,
 `RECONCILIATION_EVIDENCE_COMPLETENESS_UNAVAILABLE` (atlasent-verify#30) —
-documented in full in "Cross-runtime reconciliation" below.
+documented in full in "Cross-runtime reconciliation" below. The optional
+ML-DSA-65 co-signature has its own family too — `PQ_SIGNATURE_INVALID`,
+`PQ_SIGNATURE_INCOMPLETE`, `PQ_SIGNATURE_MISSING`,
+`PQ_SIGNATURE_UNTRUSTED_KEY` — see "Optional ML-DSA-65 post-quantum
+co-signature" below.
 
 `CORRELATION_DECISION_MISMATCH` (added alongside this hardening pass) fires
 when a correlation's declared `decision_id` disagrees with the Decision its
@@ -129,6 +133,84 @@ sections) with three states — `checked`, `not_present_in_export`, and
 `organization_id` is reported as `not_present_in_export`, never as a pass; and
 when some records in a section carry it and some do not, the weaker state is
 reported, because a partial check is not a check.
+
+### Optional ML-DSA-65 post-quantum co-signature (`internal/envelope/pq.go`)
+
+An envelope MAY carry a second, post-quantum signature: ML-DSA-65 (FIPS 204,
+pure, empty context string), verified with Go's standard `crypto/mldsa`. It is
+**additive**: it never replaces the Ed25519 outer signature, and its verdict
+is reported separately as `pq_signature_integrity`.
+
+**Wire spec (nested hybrid; the `atlasent-api` producer implements exactly
+this):**
+
+- Three optional top-level fields, **all present or all absent**:
+  `ml_dsa_key_id` (string), `ml_dsa_public_key` (standard base64 of the raw
+  1952-byte public key, the analogue of `public_key_pem`), `ml_dsa_signature`
+  (standard base64 of the 3309-byte signature).
+- ML-DSA-65 signs `utf8(JCS(envelope minus signature minus ml_dsa_signature))`
+  — so `ml_dsa_key_id` and `ml_dsa_public_key` are inside the signed bytes.
+- The producer then adds `ml_dsa_signature` and computes the Ed25519 outer
+  signature exactly as before, over `JCS(envelope minus signature)`, which
+  therefore **covers all three ml_dsa fields**. A verifier released before this
+  change (which only strips `signature` and ignores unknown fields) keeps
+  verifying Ed25519 unchanged; stripping the ML-DSA fields breaks Ed25519.
+
+**Verdicts:** `verified` (valid against an ML-DSA-65 key from `--keys`, looked
+up by `ml_dsa_key_id`), `verified_untrusted_key` (valid only against the
+embedded `ml_dsa_public_key`), `invalid`, `absent` (no ml_dsa fields).
+
+- **Present-but-invalid always fails the run (exit 1), with or without flags.**
+  A second signature that fails is a tampering signal, never a reason to fall
+  back to the first. `invalid` covers: does not verify, partial fields
+  (`PQ_SIGNATURE_INCOMPLETE`, including null/empty), malformed values (not a
+  string, not canonical padded standard base64, wrong key/signature size), and
+  an `ml_dsa_key_id` that names an Ed25519 key in `--keys`
+  (`PQ_SIGNATURE_INVALID`).
+- **A trusted key that does not verify is final.** There is no retry against
+  the embedded key; otherwise a swapped-in attacker key would read as merely
+  "untrusted".
+- **One kid, one algorithm.** `internal/keys` holds Ed25519 and ML-DSA-65 keys
+  in separate maps and refuses a kid that appears in both. An ML-DSA kid
+  never resolves through `chain.KeyStore.PublicKey`, and an envelope `key_id`
+  that names an ML-DSA key fails the Ed25519 check rather than falling back to
+  `public_key_pem`.
+- **`absent` is not a failure by default** (every earlier export is absent).
+  It is also what a downgrade looks like once Ed25519 is forgeable: strip the
+  three fields, re-forge Ed25519. **`--require-ml-dsa`** closes that: it fails
+  unless the verdict is `verified` against a trusted key, recording
+  `PQ_SIGNATURE_MISSING` or `PQ_SIGNATURE_UNTRUSTED_KEY` as a finding so
+  `--json` carries the reason. It needs `--keys`, is refused (exit 2) for an
+  NDJSON chain, and in `--reconcile-with` mode applies to each export.
+- **`--require-signatures` is unchanged:** it concerns the Ed25519 key only, so
+  it does not newly fail an export whose ML-DSA key is not yet in the trust
+  root. Use `--require-ml-dsa` for that.
+- `verifyMLDSA65` is the only call into `mldsa.Verify`. It checks exact sizes
+  and builds the key with `mldsa.NewPublicKey(mldsa.MLDSA65(), raw)` every
+  time, so an uninitialized key or an empty signature never reaches
+  `mldsa.Verify` (guarding a reported toolchain bug of exactly that shape;
+  regression-tested).
+
+**Trusted ML-DSA keys** come from the `--keys` PEM file, same `kid` header
+mechanism, as an RFC 9881 SubjectPublicKeyInfo: DER prefix
+`308207b2300b0609608648016503040312038207a100` followed by exactly 1952 key
+bytes, checked byte-for-byte (`parseMLDSA65SPKI`); ML-DSA-44/87 keys are
+refused. **Verifier releases before this change reject a PEM file that
+contains an ML-DSA block** (unknown key algorithm, exit 2), so keep ML-DSA
+keys in a separate file for anyone on an older release. The JWKS trust-root
+loader (`internal/keys/jwks.go`) is **not** extended: it still loads only
+Ed25519 R3 keys and **errors** on an active R3 entry of any other type, so
+`atlasent-keys` must not add an ML-DSA entry to
+`atlasent-verifier-keys.json` until that loader understands one.
+
+`crypto/mldsa` first ships in Go **1.27** (Go 1.26 has only the internal
+FIPS implementation), so `go.mod` says `go 1.27` / `toolchain go1.27.4` and
+every workflow's setup-go uses `1.27`.
+
+Committed fixture: `testdata/pq/dual-signed-export.json` (generator
+`testdata/pq/gen/main.go`, fixed seeds, `SignDeterministic`; run it as
+`go run testdata/pq/gen/main.go`). No key file is committed; tests derive the
+`--keys` file from the fixture's embedded keys.
 
 ### Approver identity on approval reevaluations (atlasent-api#3875)
 
@@ -406,6 +488,10 @@ atlasent-audit-verify --chain export.json --keys keys.pem --require-signatures
 
 # Machine-readable result
 atlasent-audit-verify --chain export.json --keys keys.pem --json
+
+# Post-quantum acceptance: also require the optional ML-DSA-65 co-signature to
+# verify against a trusted ML-DSA-65 key in keys.pem (kid = ml_dsa_key_id)
+atlasent-audit-verify --chain export.json --keys keys.pem --require-signatures --require-ml-dsa
 ```
 
 ## How to run the verifier
@@ -590,12 +676,14 @@ internal/canonical/          JSON canonicalizer (audit-chain v5 canonical form)
 internal/chain/              entry types, verify loop, head anchors, key interface
 internal/envelope/           signed-export envelope: outer signature, ledger,
                              correlation (correlation.go), Evidence Archive
-                             disclosures + integrity probes (archive.go)
+                             disclosures + integrity probes (archive.go),
+                             optional ML-DSA-65 co-signature (pq.go)
 internal/reconcile/          ADR CROSS-043 cross-runtime reconciliation — the
                              fifth layer, run across TWO already-verified
                              envelopes (--reconcile-with)
 internal/jcs/                RFC 8785 JCS canonicalizer (outer-signature bytes)
-internal/keys/                PEM keystore (kid → ed25519.PublicKey)
+internal/keys/                PEM keystore (kid → Ed25519 key, or kid →
+                             ML-DSA-65 key; never both) + JWKS (Ed25519 only)
 internal/releasecert/        release signatures: the Fulcio certificate must name
                              this repo and owner by immutable GitHub IDs
 tools/release-cert-check/    CLI for that check; not built into any release
@@ -642,7 +730,9 @@ DECISION_LEDGER entry in `atlasent-internal`.
   signature format and the legacy plain base64 format. On the envelope path,
   certification versions 1–6 are all accepted; a bundle with no Evidence
   Archive sections (pre-v5) or no `protection_configurations` (pre-v6)
-  verifies exactly as it did before those sections existed.
+  verifies exactly as it did before those sections existed. An envelope with
+  no ML-DSA co-signature verifies exactly as before (reported `absent`), and a
+  dual-signed envelope still verifies under an Ed25519-only verifier.
 - **Never claim retention this tool cannot observe** — the verifier is offline
   by contract, so `retention_assurance` tops out at
   `recorded_not_verified_offline`. Do not add a branch that reports retention

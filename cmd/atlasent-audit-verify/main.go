@@ -9,6 +9,8 @@
 //     signature): the 3-layer envelope / ledger / correlation verification
 //     (ADR-048 — correlation is verified as a separately-signed section of the
 //     same export envelope, NOT folded into the per-row entry-hash chain).
+//     An envelope may also carry an optional ML-DSA-65 (FIPS 204) post-quantum
+//     co-signature, verified alongside (never instead of) the Ed25519 one.
 package main
 
 import (
@@ -40,6 +42,7 @@ func main() {
 	requireSigs := flag.Bool("require-signatures", false, "Strict acceptance: fail (exit 1) unless signatures were verified against a known key. Requires --keys. In envelope mode, requires the outer signature to verify against an externally trusted key (not merely the envelope's embedded public_key_pem).")
 	bundle := flag.Bool("bundle", false, "Force envelope (signed export bundle) verification even if auto-detection is unsure.")
 	jsonOut := flag.Bool("json", false, "Emit the machine-readable verification result as JSON (envelope mode).")
+	requireMLDSA := flag.Bool("require-ml-dsa", false, "Post-quantum acceptance (envelope mode only): fail (exit 1) unless the export's optional ML-DSA-65 (FIPS 204) co-signature verifies against a trusted ML-DSA-65 key from --keys, looked up by ml_dsa_key_id. An export with no co-signature, or one that verifies only against its own embedded ml_dsa_public_key, fails. Requires --keys. Without this flag an absent co-signature is reported but is not a failure; a present one that does not verify always fails.")
 	reconcileWith := flag.String("reconcile-with", "", "Path to a SECOND signed export envelope to reconcile against --chain (ADR CROSS-043 cross-runtime reconciliation). Both files are independently verified first (unchanged behavior), then compared for cross-runtime duplicate-consumption / post-revocation-validity findings. Envelope mode only ('-' is not accepted here — stdin can supply only one file; use --chain - for the piped input and a real path here).")
 	showVer := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
@@ -57,6 +60,11 @@ func main() {
 
 	if *requireSigs && *keysPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --require-signatures requires --keys (there is nothing to verify signatures against)")
+		os.Exit(2)
+	}
+
+	if *requireMLDSA && *keysPath == "" {
+		fmt.Fprintln(os.Stderr, "error: --require-ml-dsa requires --keys (there is no trusted ML-DSA-65 key to verify the co-signature against)")
 		os.Exit(2)
 	}
 
@@ -99,9 +107,14 @@ func main() {
 
 	if *bundle || envelope.LooksLikeEnvelope(raw) {
 		if *reconcileWith != "" {
-			os.Exit(runEnvelopeReconcile(raw, *reconcileWith, ks, *requireSigs, *jsonOut))
+			os.Exit(runEnvelopeReconcile(raw, *reconcileWith, ks, *requireSigs, *requireMLDSA, *jsonOut))
 		}
-		os.Exit(runEnvelope(raw, ks, *requireSigs, *jsonOut, ks != nil))
+		os.Exit(runEnvelope(raw, ks, *requireSigs, *requireMLDSA, *jsonOut, ks != nil))
+	}
+
+	if *requireMLDSA {
+		fmt.Fprintln(os.Stderr, "error: --require-ml-dsa applies only to a signed export envelope (the ML-DSA-65 co-signature is an envelope field; an NDJSON chain has none)")
+		os.Exit(2)
 	}
 
 	if *reconcileWith != "" {
@@ -114,11 +127,18 @@ func main() {
 
 // runEnvelope verifies a signed export envelope and returns the process exit
 // code (0 pass, 1 findings).
-func runEnvelope(raw []byte, ks chain.KeyStore, requireSigs, jsonOut, keysSupplied bool) int {
+func runEnvelope(raw []byte, ks chain.KeyStore, requireSigs, requireMLDSA, jsonOut, keysSupplied bool) int {
 	res, err := envelope.Verify(raw, ks)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: verify envelope: %v\n", err)
 		return 2
+	}
+
+	// --require-ml-dsa is applied before output so a failure is recorded as
+	// a finding in both the human and the --json result.
+	mlOK, mlReason := true, ""
+	if requireMLDSA {
+		mlOK, mlReason = res.EnforceMLDSARequirement()
 	}
 
 	if jsonOut {
@@ -127,6 +147,17 @@ func runEnvelope(raw []byte, ks chain.KeyStore, requireSigs, jsonOut, keysSuppli
 		_ = enc.Encode(res)
 	} else {
 		printEnvelopeHuman(res)
+	}
+
+	if requireMLDSA && !jsonOut {
+		if mlOK {
+			fmt.Fprintf(os.Stdout, "ACCEPTED (--require-ml-dsa): %s\n", mlReason)
+		} else {
+			fmt.Fprintf(os.Stdout, "NOT ACCEPTED (--require-ml-dsa): %s\n", mlReason)
+		}
+	}
+	if !mlOK {
+		return 1
 	}
 
 	// Exit policy. Under --require-signatures, demand StrictOK (trusted key).
@@ -158,7 +189,7 @@ func runEnvelope(raw []byte, ks chain.KeyStore, requireSigs, jsonOut, keysSuppli
 // reconciliation ever runs — reconciliation never substitutes for that, and
 // its result never alters either envelope's own verdict (see
 // internal/reconcile's package doc).
-func runEnvelopeReconcile(rawA []byte, reconcileWithPath string, ks chain.KeyStore, requireSigs, jsonOut bool) int {
+func runEnvelopeReconcile(rawA []byte, reconcileWithPath string, ks chain.KeyStore, requireSigs, requireMLDSA, jsonOut bool) int {
 	resA, err := envelope.Verify(rawA, ks)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: verify chain (A, --chain): %v\n", err)
@@ -178,6 +209,14 @@ func runEnvelopeReconcile(rawA []byte, reconcileWithPath string, ks chain.KeySto
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: verify chain (B, --reconcile-with): %v\n", err)
 		return 2
+	}
+
+	// --require-ml-dsa holds for each export on its own. A failure is
+	// recorded as a finding on that side, which makes its OK() false below;
+	// reconciliation itself is unaffected.
+	if requireMLDSA {
+		resA.EnforceMLDSARequirement()
+		resB.EnforceMLDSARequirement()
 	}
 
 	envA, err := envelope.ParseEnvelope(rawA)
@@ -310,6 +349,21 @@ func printEnvelopeHuman(res *envelope.VerificationResult) {
 		fmt.Fprintf(os.Stdout, " (key_id=%s, %s)", res.KeyID, trustLabel(res.KeyTrusted))
 	}
 	fmt.Fprintln(os.Stdout)
+
+	// One line: is this export post-quantum signed? Stated for every
+	// envelope, including the "absent" case, so nobody reads an Ed25519-only
+	// pass as a post-quantum one.
+	fmt.Fprintf(os.Stdout, "[%s] Post-quantum co-signature (ML-DSA-65)", mark(res.PQSignatureIntegrity))
+	switch res.PQSignatureIntegrity {
+	case envelope.LayerValid:
+		fmt.Fprintf(os.Stdout, " (ml_dsa_key_id=%s, trusted key) — this export is post-quantum signed\n", res.MLDSAKeyID)
+	case envelope.LayerUntrustedKey:
+		fmt.Fprintf(os.Stdout, " (ml_dsa_key_id=%s, embedded key — trust NOT externally anchored) — post-quantum signed, but the ML-DSA key is not from --keys\n", res.MLDSAKeyID)
+	case envelope.LayerInvalid:
+		fmt.Fprintln(os.Stdout, " — present but INVALID (see findings); a co-signature that does not verify is a tampering signal")
+	default:
+		fmt.Fprintln(os.Stdout, " — absent: this export is NOT post-quantum signed (Ed25519 only)")
+	}
 
 	fmt.Fprintf(os.Stdout, "[%s] Ledger (evaluations hash-chain)", mark(res.LedgerIntegrity))
 	if res.LedgerIntegrity != envelope.LayerAbsent {

@@ -100,6 +100,7 @@ func Verify(raw []byte, keys chain.KeyStore) (*VerificationResult, error) {
 		ArchiveOrgBinding:     OrgBindingNotApplicable,
 		RetentionAssurance:    RetentionNotApplicable,
 		ApproverAttribution:   ApproverAttribution{Protection: "outer_envelope_signature"},
+		PQSignatureIntegrity:  LayerAbsent,
 	}
 
 	envPtr, err := ParseEnvelope(raw)
@@ -117,6 +118,9 @@ func Verify(raw []byte, keys chain.KeyStore) (*VerificationResult, error) {
 		res.EnvelopeIntegrity = LayerInvalid
 		res.AddFinding(CodeUnsupportedEnvelopeVersion, "",
 			fmt.Sprintf("envelope version %d is not supported (this verifier accepts version %d); refusing to interpret an unknown envelope shape", env.Version, SupportedEnvelopeVersion))
+		// Still report the co-signature honestly: "absent" would be false
+		// for a refused envelope that carries one.
+		res.PQSignatureIntegrity = verifyPQSignature(raw, keys, res)
 		return res, nil
 	}
 
@@ -133,6 +137,7 @@ func Verify(raw []byte, keys chain.KeyStore) (*VerificationResult, error) {
 			res.AddFinding(CodeUnsupportedCertificationVersion, "",
 				fmt.Sprintf("certification version %d is newer than this verifier supports (max %d); it may bind record sections this build cannot see, so refusing rather than reporting a partial check as complete",
 					env.Certification.Version, SupportedCertificationVersion))
+			res.PQSignatureIntegrity = verifyPQSignature(raw, keys, res)
 			return res, nil
 		}
 	}
@@ -141,6 +146,12 @@ func Verify(raw []byte, keys chain.KeyStore) (*VerificationResult, error) {
 	envInteg, trusted := verifyOuterSignature(raw, &env, keys, res)
 	res.EnvelopeIntegrity = envInteg
 	res.KeyTrusted = trusted
+
+	// (1b) Optional ML-DSA-65 co-signature (pq.go). Checked whatever the
+	// Ed25519 verdict, so both signatures are always reported; either one
+	// invalid fails the run.
+	res.PQSignatureIntegrity = verifyPQSignature(raw, keys, res)
+
 	if envInteg == LayerInvalid {
 		// A broken outer signature means nothing under it can be trusted —
 		// including the correlation records. Report and stop; do not pretend
@@ -353,6 +364,7 @@ func VerifyNDJSONLedgerOnly(chainResult *chain.Result, keysSupplied bool) *Verif
 		ArchiveProtection:     "outer_envelope_signature",
 		ArchiveOrgBinding:     OrgBindingNotApplicable,
 		RetentionAssurance:    RetentionNotApplicable,
+		PQSignatureIntegrity:  LayerAbsent,
 		LedgerEntriesVerified: chainResult.EntriesScanned - len(chainResult.Findings),
 	}
 	if chainResult.EntriesScanned == 0 {
@@ -435,6 +447,16 @@ func verifyOuterSignature(raw []byte, env *Envelope, keys chain.KeyStore, res *V
 			res.AddFinding(CodeEnvelopeSignatureInvalid, "",
 				fmt.Sprintf("outer signature does not verify against the trusted key key_id=%q", env.KeyID))
 			return LayerInvalid, false
+		}
+		// A key_id the trust store names as an ML-DSA-65 key is a known kid
+		// of the wrong algorithm: refuse rather than fall back to the
+		// embedded key. An ML-DSA key never verifies the Ed25519 signature.
+		if mks, ok := keys.(MLDSAKeyStore); ok {
+			if _, isML := mks.MLDSA65PublicKey(env.KeyID); isML {
+				res.AddFinding(CodeEnvelopeSignatureInvalid, "",
+					fmt.Sprintf("key_id=%q names an ML-DSA-65 key in --keys; an ML-DSA key never verifies the Ed25519 outer signature", env.KeyID))
+				return LayerInvalid, false
+			}
 		}
 	}
 

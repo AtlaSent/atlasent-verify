@@ -98,6 +98,26 @@ const (
 	// triggered_by_approval_id. The producer derives them only by joining that
 	// lineage, so an approver with no approval behind it is not one.
 	CodeApproverIdentityWithoutApproval FailureCode = "APPROVER_IDENTITY_WITHOUT_APPROVAL"
+
+	// Post-quantum co-signature (optional ML-DSA-65, FIPS 204; see pq.go).
+	// A separate family from ENVELOPE_*: the Ed25519 outer signature and the
+	// ML-DSA co-signature are independent verdicts, and a consumer must be
+	// able to tell which one failed.
+	//
+	// PQ_SIGNATURE_INVALID: the co-signature is present but does not verify,
+	// is malformed (not a string, not canonical standard base64, wrong size),
+	// or its ml_dsa_key_id names an Ed25519 key in --keys.
+	CodePQSignatureInvalid FailureCode = "PQ_SIGNATURE_INVALID"
+	// PQ_SIGNATURE_INCOMPLETE: some but not all of ml_dsa_key_id,
+	// ml_dsa_public_key and ml_dsa_signature, or one of them null or empty.
+	CodePQSignatureIncomplete FailureCode = "PQ_SIGNATURE_INCOMPLETE"
+	// PQ_SIGNATURE_MISSING: --require-ml-dsa was given and the export carries
+	// no co-signature at all. Only ever added by EnforceMLDSARequirement.
+	CodePQSignatureMissing FailureCode = "PQ_SIGNATURE_MISSING"
+	// PQ_SIGNATURE_UNTRUSTED_KEY: --require-ml-dsa was given and the
+	// co-signature verified only against the envelope's embedded
+	// ml_dsa_public_key. Only ever added by EnforceMLDSARequirement.
+	CodePQSignatureUntrustedKey FailureCode = "PQ_SIGNATURE_UNTRUSTED_KEY"
 )
 
 // SupportedEnvelopeVersion is the only envelope `version` this verifier
@@ -365,6 +385,16 @@ type VerificationResult struct {
 	// only against the envelope's embedded public_key_pem.
 	KeyTrusted bool `json:"key_trusted"`
 
+	// PQSignatureIntegrity is the verdict on the OPTIONAL ML-DSA-65 (FIPS 204)
+	// co-signature (see pq.go): "verified" (trusted --keys key),
+	// "verified_untrusted_key" (only the envelope's embedded
+	// ml_dsa_public_key), "invalid" (present but failing, partial or
+	// malformed; always a failure), or "absent" (no ml_dsa fields; not a
+	// failure unless --require-ml-dsa). Independent of EnvelopeIntegrity.
+	PQSignatureIntegrity Layer `json:"pq_signature_integrity"`
+	// MLDSAKeyID echoes ml_dsa_key_id when the export carries one.
+	MLDSAKeyID string `json:"ml_dsa_key_id,omitempty"`
+
 	// Findings is every failure across all three layers, most-relevant first
 	// (envelope, then ledger, then correlation).
 	Findings []Finding `json:"findings"`
@@ -401,10 +431,34 @@ func (r *VerificationResult) OK() bool {
 	if r.EnvelopeIntegrity == LayerInvalid ||
 		r.LedgerIntegrity == LayerInvalid ||
 		r.CorrelationIntegrity == LayerInvalid ||
-		r.ArchiveIntegrity == LayerInvalid {
+		r.ArchiveIntegrity == LayerInvalid ||
+		r.PQSignatureIntegrity == LayerInvalid {
 		return false
 	}
 	return true
+}
+
+// EnforceMLDSARequirement applies --require-ml-dsa. It returns true only when
+// the ML-DSA-65 co-signature verified against a key supplied via --keys.
+// Otherwise it returns false with the reason, and when the co-signature is
+// absent or only embedded-key-verified it also records that as a finding, so
+// --json output carries the reason and OK() turns false. An invalid
+// co-signature already carries its own finding.
+func (r *VerificationResult) EnforceMLDSARequirement() (bool, string) {
+	switch r.PQSignatureIntegrity {
+	case LayerValid:
+		return true, "ML-DSA-65 co-signature verified against a trusted key"
+	case LayerUntrustedKey:
+		reason := "ML-DSA-65 co-signature verified only against the envelope's embedded ml_dsa_public_key; supply the trusted ML-DSA-65 key via --keys"
+		r.AddFinding(CodePQSignatureUntrustedKey, "", "--require-ml-dsa: "+reason)
+		return false, reason
+	case LayerInvalid:
+		return false, "ML-DSA-65 co-signature is present but invalid (see findings)"
+	default:
+		reason := "export carries no ML-DSA-65 co-signature (no ml_dsa_key_id, ml_dsa_public_key or ml_dsa_signature)"
+		r.AddFinding(CodePQSignatureMissing, "", "--require-ml-dsa: "+reason)
+		return false, reason
+	}
 }
 
 // StrictOK reports whether the result is acceptable as pilot/acceptance

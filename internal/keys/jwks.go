@@ -71,7 +71,7 @@ func parseJWKS(data []byte) (*Store, error) {
 	if doc.Schema == nil || *doc.Schema != jwksSchema {
 		return nil, fmt.Errorf("keys: JWKS schema must be %q", jwksSchema)
 	}
-	s := &Store{m: map[string]ed25519.PublicKey{}}
+	s := &Store{m: map[string]ed25519.PublicKey{}, ml: map[string][]byte{}}
 	for i, k := range doc.Keys {
 		if k.Kid == "" {
 			return nil, fmt.Errorf("keys: JWKS key %d has no kid", i)
