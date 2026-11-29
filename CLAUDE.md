@@ -596,11 +596,18 @@ internal/reconcile/          ADR CROSS-043 cross-runtime reconciliation — the
                              envelopes (--reconcile-with)
 internal/jcs/                RFC 8785 JCS canonicalizer (outer-signature bytes)
 internal/keys/                PEM keystore (kid → ed25519.PublicKey)
+internal/releasecert/        release signatures: the Fulcio certificate must name
+                             this repo and owner by immutable GitHub IDs
+tools/release-cert-check/    CLI for that check; not built into any release
+scripts/verify-release-signature.sh
+                             cosign verify-blob (release.yml, v* tag, old or new
+                             owner name) + release-cert-check; has a self-test
 .github/workflows/
   ci.yml                     vet + test (race) + static build sanity on every PR
   release.yml                signed multi-platform release on vX.Y.Z tags
   reproducibility.yml        byte-identical reproducibility check on every PR
-  canary.yml                 weekly trust-chain canary (Sigstore + golden fixtures)
+  canary.yml                 weekly trust-chain canary (Sigstore + golden fixtures);
+                             also runs on PRs that touch the release-signature check
   parity.yml                 offline-verifier parity gate: strict-acceptance CLI
                              run against a committed, signed, service-shaped
                              v5 export (testdata/parity/) — closes pilot
