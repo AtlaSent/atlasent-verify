@@ -1,0 +1,5 @@
+1b307eb5c3750329eaa63f22d8e28256d30933710fdb351b68649b2438712dbb  atlasent-audit-verify-v0.1.0-darwin-amd64
+182692e462e8ad734cfcd795e9f78c3f90b5389e17cf0be1dea342182703fada  atlasent-audit-verify-v0.1.0-darwin-arm64
+26d37f8883bdbcd390529a7f101fd2fed68c2b2722099984afe0d9c8f67c3066  atlasent-audit-verify-v0.1.0-linux-amd64
+b92741b5712b1ac4df499ad8d2dda0659dcba87464139457a35e5effcf49c733  atlasent-audit-verify-v0.1.0-linux-arm64
+d3660ec3430bedcd39ef00224982e31a1c2aeec455f7298759daa88f3f08b494  atlasent-audit-verify-v0.1.0-windows-amd64.exe

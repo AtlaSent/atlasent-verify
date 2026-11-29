@@ -40,6 +40,15 @@ on:
     # Mondays 12:00 UTC — weekly. Tuned to be slightly off-peak so a
     # quiet failure isn't masked by Monday-morning deploy traffic.
     - cron: '0 12 * * 1'
+  # A change to the release-signature check runs the whole canary, so the
+  # PR itself shows the latest release still verifies.
+  pull_request:
+    paths:
+      - '.github/workflows/canary.yml'
+      - 'scripts/verify-release-signature*'
+      - 'internal/releasecert/**'
+      - 'tools/release-cert-check/**'
+      - 'testdata/release-signature/**'
   workflow_dispatch:
     inputs:
       release_tag:
@@ -112,7 +121,15 @@ jobs:
       # Step 3: Trust-chain check. Fetch the latest published v*
       # release and re-verify its signature with current cosign +
       # current Sigstore TUF root. Graceful skip if no release exists.
+      # scripts/verify-release-signature.sh pins the signing workflow and
+      # tag, accepts the pre-rename owner name, and requires the
+      # certificate's immutable repository and owner IDs. Its self-test
+      # runs first, against v0.1.0's committed signature.
       # ----------------------------------------------------------------
+      - name: Self-test the release-signature check
+        id: signature_selftest
+        run: scripts/verify-release-signature.test.sh
+
       - name: Identify release to verify
         id: release
         env:
@@ -170,12 +187,7 @@ jobs:
             exit 1
           fi
           echo "Verifying $BIN"
-          cosign verify-blob \
-            --certificate-identity-regexp 'https://github.com/(?i:atlasent)/atlasent-verify/.*' \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --signature "$BIN.sig" \
-            --certificate "$BIN.pem" \
-            "$BIN"
+          "$GITHUB_WORKSPACE/scripts/verify-release-signature.sh" "$BIN"
           echo "::notice::Trust-chain check PASSED for $BIN (release ${{ steps.release.outputs.tag }})"
 
       - name: Verify CHECKSUMS.txt signature
@@ -187,12 +199,7 @@ jobs:
             echo "::notice::No CHECKSUMS.txt in this release; skipping aggregate-signature check"
             exit 0
           fi
-          cosign verify-blob \
-            --certificate-identity-regexp 'https://github.com/(?i:atlasent)/atlasent-verify/.*' \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --signature CHECKSUMS.txt.sig \
-            --certificate CHECKSUMS.txt.pem \
-            CHECKSUMS.txt
+          "$GITHUB_WORKSPACE/scripts/verify-release-signature.sh" CHECKSUMS.txt
           echo "::notice::CHECKSUMS.txt aggregate signature verified."
 
       # ----------------------------------------------------------------
@@ -229,6 +236,7 @@ jobs:
 
           - Source build (current main): ${{ steps.build.outcome }}
           - Golden-fixture verification: ${{ steps.golden.outcome }}
+          - Release-signature check self-test: ${{ steps.signature_selftest.outcome }}
           - Trust-chain verification: ${{ steps.release.outputs.skip == 'true' && 'skipped (no release tag yet)' || (steps.verify_binary.outcome == 'success' && steps.verify_checksums.outcome == 'success' && 'success' || format('binary={0} checksums={1}', steps.verify_binary.outcome, steps.verify_checksums.outcome)) }}
           - Released-binary smoke test: ${{ steps.release.outputs.skip == 'true' && 'skipped' || steps.smoke.outcome }}
 

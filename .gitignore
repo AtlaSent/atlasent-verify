@@ -7,6 +7,10 @@
 !internal/**/*.pem
 # Committed offline-verifier parity fixture (PUBLIC key only — see testdata/parity/README.md)
 !testdata/parity/*.pem
+# Committed release-signature fixtures: a public Fulcio certificate and its
+# signature from the v0.1.0 release (no key; see scripts/verify-release-signature.test.sh)
+!testdata/release-signature/*/*.pem
+!testdata/release-signature/*/*.sig
 
 # Go
 *.test

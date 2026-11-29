@@ -11,13 +11,9 @@ name: release
 #   1. Builds a fully-static binary for each platform in the matrix.
 #   2. Computes SHA-256 checksums for each artifact.
 #   3. Signs each artifact + the checksum file with Sigstore Cosign
-#      (keyless OIDC signing). Anyone can verify via:
-#        cosign verify-blob \
-#          --certificate-identity-regexp 'https://github.com/(?i:atlasent)/atlasent-verify/.*' \
-#          --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-#          --signature <artifact>.sig \
-#          --certificate <artifact>.pem \
-#          <artifact>
+#      (keyless OIDC signing). Anyone can verify with the cosign command
+#      and certificate-ID check in README.md ("Install a signed release");
+#      scripts/verify-release-signature.sh runs both, and the canary uses it.
 #   4. Publishes the artifacts + checksums + signatures + certs to a
 #      GitHub Release tagged with the input tag.
 #
@@ -335,10 +331,14 @@ jobs:
             sha256sum -c CHECKSUMS.txt
             # 2) Sigstore signature (per artifact, or the CHECKSUMS file once)
             cosign verify-blob \
-              --certificate-identity-regexp 'https://github.com/(?i:atlasent)/atlasent-verify/.*' \
+              --certificate-identity-regexp '^https://github\.com/(AtlaSent-Systems-Inc|(?i:atlasent))/atlasent-verify/\.github/workflows/release\.yml@refs/tags/v[0-9][0-9A-Za-z.+-]*$' \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
               --signature <artifact>.sig --certificate <artifact>.pem <artifact>
-            # 3) GitHub build provenance
+            # 3) the certificate names this repository by GitHub's IDs, which a
+            #    rename does not change: expect 1287044556 (repository) and
+            #    264521874 (owner)
+            base64 -d <artifact>.pem | openssl x509 -noout -text | grep -A2 -E '57264\.1\.(15|17):'
+            # 4) GitHub build provenance
             gh attestation verify <artifact> --repo AtlaSent/atlasent-verify
             ```
             Builds are byte-for-byte reproducible (verified on every PR by the

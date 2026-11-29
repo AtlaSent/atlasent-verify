@@ -81,10 +81,24 @@ For release artifacts, verify the downloaded binary before running audit-chain c
 
 ```bash
 cosign verify-blob \
-  --certificate-identity-regexp 'https://github.com/AtlaSent/atlasent-verify/.*' \
+  --certificate-identity-regexp '^https://github\.com/(AtlaSent-Systems-Inc|(?i:atlasent))/atlasent-verify/\.github/workflows/release\.yml@refs/tags/v[0-9][0-9A-Za-z.+-]*$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --signature <artifact>.sig \
   --certificate <artifact>.pem \
   <artifact>
 sha256sum -c CHECKSUMS.txt
 ```
+
+The identity accepts `AtlaSent-Systems-Inc`, this organization's name until it
+was renamed on 2026-09-21; `v0.1.0` was signed under it. Anyone can claim a
+renamed organization's old name, so the name alone is not enough. Also check
+that the certificate names this repository and its owner by GitHub's IDs, which
+a rename does not change:
+
+```bash
+base64 -d <artifact>.pem | openssl x509 -noout -text | grep -A2 -E '57264\.1\.(15|17):'
+```
+
+The output must show `1287044556` (the repository, under `…57264.1.15`) and
+`264521874` (the organization, under `…57264.1.17`). From a checkout of this
+repository, `scripts/verify-release-signature.sh <artifact>` runs both checks.
