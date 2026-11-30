@@ -1,6 +1,8 @@
 // Package keys loads Ed25519 public keys for the audit-verify CLI, from either
-// a PEM file or the published JWKS trust root (see jwks.go). Each PEM block is
-// expected to have:
+// a PEM file or the published JWKS trust root (see jwks.go), and ML-DSA-65
+// public keys from a PEM file or the published post-quantum JWKS (see
+// pqjwks.go). Several files may be loaded together (LoadFiles); a kid may
+// appear in only one of them. Each PEM block is expected to have:
 //
 //   - Type: "ATLASENT PUBLIC KEY"  (or the standard "PUBLIC KEY")
 //   - Header: kid: <key_version>   (the selector matching entry.key_version)
@@ -29,6 +31,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 )
 
@@ -78,10 +81,65 @@ func LoadFile(path string) (*Store, error) {
 	return Parse(data)
 }
 
+// LoadFiles loads each path as LoadFile does and merges the results, so the
+// published Ed25519 and post-quantum trust-root files (or any mix of PEM and
+// JWKS files) can be used together. A single path is exactly LoadFile.
+//
+// A kid may appear in only one file, whether that file loaded it or skipped it
+// (revoked, or not R3_audit): a kid names exactly one key of one algorithm,
+// and the trust root's revocation list names keys by kid alone. Any error
+// names the file it came from.
+func LoadFiles(paths []string) (*Store, error) {
+	switch len(paths) {
+	case 0:
+		return nil, errors.New("keys: no key files")
+	case 1:
+		return LoadFile(paths[0])
+	}
+	merged := &Store{m: map[string]ed25519.PublicKey{}, ml: map[string][]byte{}}
+	from := map[string]string{} // kid → the file that named it
+	for _, path := range paths {
+		s, err := LoadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		for kid := range s.namedKIDs() {
+			if prev, dup := from[kid]; dup {
+				return nil, fmt.Errorf("keys: kid %q appears in both %s and %s (a kid must name exactly one key)", kid, prev, path)
+			}
+			from[kid] = path
+		}
+		maps.Copy(merged.m, s.m)
+		maps.Copy(merged.ml, s.ml)
+		merged.skipped = append(merged.skipped, s.skipped...)
+	}
+	return merged, nil
+}
+
+// namedKIDs is every kid the store's source named: loaded Ed25519 and ML-DSA
+// keys, and JWKS entries it skipped.
+func (s *Store) namedKIDs() map[string]struct{} {
+	out := map[string]struct{}{}
+	for kid := range s.m {
+		out[kid] = struct{}{}
+	}
+	for kid := range s.ml {
+		out[kid] = struct{}{}
+	}
+	for _, k := range s.skipped {
+		out[k.Kid] = struct{}{}
+	}
+	return out
+}
+
 // Parse reads PEM bytes, or a JWKS document (detected by a leading '{'), and
-// returns a Store.
+// returns a Store. A JWKS whose schema is atlasent-pq-verifier-keys/v1 is read
+// by parsePQJWKS; every other JSON document by parseJWKS, unchanged.
 func Parse(data []byte) (*Store, error) {
 	if looksLikeJSON(data) {
+		if isPQJWKS(data) {
+			return parsePQJWKS(data)
+		}
 		return parseJWKS(data)
 	}
 	s := &Store{m: map[string]ed25519.PublicKey{}, ml: map[string][]byte{}}

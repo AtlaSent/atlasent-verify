@@ -191,17 +191,50 @@ embedded `ml_dsa_public_key`), `invalid`, `absent` (no ml_dsa fields).
   `mldsa.Verify` (guarding a reported toolchain bug of exactly that shape;
   regression-tested).
 
-**Trusted ML-DSA keys** come from the `--keys` PEM file, same `kid` header
-mechanism, as an RFC 9881 SubjectPublicKeyInfo: DER prefix
-`308207b2300b0609608648016503040312038207a100` followed by exactly 1952 key
-bytes, checked byte-for-byte (`parseMLDSA65SPKI`); ML-DSA-44/87 keys are
-refused. **Verifier releases before this change reject a PEM file that
-contains an ML-DSA block** (unknown key algorithm, exit 2), so keep ML-DSA
-keys in a separate file for anyone on an older release. The JWKS trust-root
-loader (`internal/keys/jwks.go`) is **not** extended: it still loads only
-Ed25519 R3 keys and **errors** on an active R3 entry of any other type, so
-`atlasent-keys` must not add an ML-DSA entry to
-`atlasent-verifier-keys.json` until that loader understands one.
+**Trusted ML-DSA keys** come from `--keys`, in either of two forms:
+
+- **A PEM file**, same `kid` header mechanism, as an RFC 9881
+  SubjectPublicKeyInfo: DER prefix
+  `308207b2300b0609608648016503040312038207a100` followed by exactly 1952 key
+  bytes, checked byte-for-byte (`parseMLDSA65SPKI`); ML-DSA-44/87 keys are
+  refused. **Verifier releases before ML-DSA support reject a PEM file that
+  contains an ML-DSA block** (unknown key algorithm, exit 2), so keep ML-DSA
+  keys in a separate file for anyone on an older release.
+- **The published post-quantum trust-root file**,
+  `keys.atlasent.io/.well-known/atlasent-pq-verifier-keys.json` (schema
+  `atlasent-pq-verifier-keys/v1`; `internal/keys/pqjwks.go`). Each key is a
+  JOSE `AKP` JWK (draft-ietf-cose-dilithium): `kty: "AKP"`,
+  `alg: "ML-DSA-65"`, `pub` = unpadded base64url of the raw 1952-byte key.
+  `Parse` routes a JSON document there only when its `schema` is exactly
+  that string; every other JSON document goes to `parseJWKS` unchanged. It
+  mirrors the Ed25519 JWKS loader: only non-revoked `R3_audit` keys load
+  (the rest are reported as skipped, so a revoked key never verifies); a
+  missing `revoked` flag, a malformed active key, a duplicate active kid,
+  trailing data, or a file with no active key is an error; `valid_from` /
+  `valid_until` are not enforced (they apply at signing time); unknown
+  fields are ignored. `pub` must be exactly 2603 characters and decode
+  strictly (no padding, no non-zero trailing bits) to 1952 bytes. Its keys
+  go only into the ML-DSA map, never the Ed25519 one.
+
+**`atlasent-verifier-keys.json` must still never carry an ML-DSA key.** The
+Ed25519 JWKS loader (`internal/keys/jwks.go`) is unchanged: it loads only
+Ed25519 R3 keys and **errors** on an active R3 entry of any other type, and
+every released verifier with JWKS support does the same, so one ML-DSA entry
+in that file would stop all of them from loading the trust root. The separate
+`atlasent-pq-verifier-keys.json` is the only place for ML-DSA keys; released
+verifiers never read it. Tests pin both directions
+(`TestJWKSStillRefusesAnActiveAKPKeyInTheEd25519File`,
+`TestCLIClassicJWKSStillRefusesAnAKPKey`).
+
+**`--keys` may be given more than once** (`keys.LoadFiles`), e.g.
+`--keys atlasent-verifier-keys.json --keys atlasent-pq-verifier-keys.json`;
+any mix of PEM and JWKS files works. One `--keys` is exactly the old
+single-file load. A kid may appear in only one file, whether that file loaded
+or skipped it (revoked, or not `R3_audit`): a repeat is an error (exit 2),
+because a kid names exactly one key of one algorithm and the revocation list
+names keys by kid alone. An empty `--keys` value adds nothing, as before.
+Releases before this change keep only the **last** `--keys` and silently
+ignore the others.
 
 `crypto/mldsa` first ships in Go **1.27** (Go 1.26 has only the internal
 FIPS implementation), so `go.mod` says `go 1.27` / `toolchain go1.27.4` and
@@ -492,6 +525,11 @@ atlasent-audit-verify --chain export.json --keys keys.pem --json
 # Post-quantum acceptance: also require the optional ML-DSA-65 co-signature to
 # verify against a trusted ML-DSA-65 key in keys.pem (kid = ml_dsa_key_id)
 atlasent-audit-verify --chain export.json --keys keys.pem --require-signatures --require-ml-dsa
+
+# The same, straight from the two published trust-root files (--keys repeats)
+atlasent-audit-verify --chain export.json \
+  --keys atlasent-verifier-keys.json --keys atlasent-pq-verifier-keys.json \
+  --require-signatures --require-ml-dsa
 ```
 
 ## How to run the verifier
@@ -683,7 +721,10 @@ internal/reconcile/          ADR CROSS-043 cross-runtime reconciliation — the
                              envelopes (--reconcile-with)
 internal/jcs/                RFC 8785 JCS canonicalizer (outer-signature bytes)
 internal/keys/                PEM keystore (kid → Ed25519 key, or kid →
-                             ML-DSA-65 key; never both) + JWKS (Ed25519 only)
+                             ML-DSA-65 key; never both) + JWKS: Ed25519
+                             (atlasent-verifier-keys/v1, jwks.go) and
+                             ML-DSA-65 AKP (atlasent-pq-verifier-keys/v1,
+                             pqjwks.go); LoadFiles merges repeated --keys
 internal/releasecert/        release signatures: the Fulcio certificate must name
                              this repo and owner by immutable GitHub IDs
 tools/release-cert-check/    CLI for that check; not built into any release

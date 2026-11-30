@@ -37,7 +37,8 @@ const supportedChainVersion = 5
 
 func main() {
 	chainPath := flag.String("chain", "", "Path to the audit export to verify (required, '-' for stdin). Accepts an NDJSON chain OR a signed export envelope (auto-detected).")
-	keysPath := flag.String("keys", "", "Path to a PEM file of Ed25519 public keys, or to the published JWKS trust root (keys.atlasent.io/.well-known/atlasent-verifier-keys.json; only active R3_audit keys are loaded) (optional; signature verification skipped if absent). For an envelope, resolves the R3 audit-export key_id to an externally trusted key.")
+	var keyPaths keyFiles
+	flag.Var(&keyPaths, "keys", "Path to a PEM file of Ed25519 (and optionally ML-DSA-65) public keys, or to a published JWKS trust-root file: keys.atlasent.io/.well-known/atlasent-verifier-keys.json (Ed25519) or atlasent-pq-verifier-keys.json (ML-DSA-65); from a JWKS only non-revoked R3_audit keys are loaded. May be given more than once to load several files together; a kid may appear in only one of them. Optional; signature verification is skipped if absent. For an envelope, resolves the R3 audit-export key_id (and ml_dsa_key_id) to an externally trusted key.")
 	headPath := flag.String("head", "", "Path to a trusted head-anchor JSON file (NDJSON mode only; tail-truncation / completeness check skipped if absent)")
 	requireSigs := flag.Bool("require-signatures", false, "Strict acceptance: fail (exit 1) unless signatures were verified against a known key. Requires --keys. In envelope mode, requires the outer signature to verify against an externally trusted key (not merely the envelope's embedded public_key_pem).")
 	bundle := flag.Bool("bundle", false, "Force envelope (signed export bundle) verification even if auto-detection is unsure.")
@@ -58,12 +59,12 @@ func main() {
 		os.Exit(2)
 	}
 
-	if *requireSigs && *keysPath == "" {
+	if *requireSigs && len(keyPaths) == 0 {
 		fmt.Fprintln(os.Stderr, "error: --require-signatures requires --keys (there is nothing to verify signatures against)")
 		os.Exit(2)
 	}
 
-	if *requireMLDSA && *keysPath == "" {
+	if *requireMLDSA && len(keyPaths) == 0 {
 		fmt.Fprintln(os.Stderr, "error: --require-ml-dsa requires --keys (there is no trusted ML-DSA-65 key to verify the co-signature against)")
 		os.Exit(2)
 	}
@@ -93,8 +94,8 @@ func main() {
 	}
 
 	var ks chain.KeyStore
-	if *keysPath != "" {
-		store, err := keys.LoadFile(*keysPath)
+	if len(keyPaths) > 0 {
+		store, err := keys.LoadFiles(keyPaths)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: load keys: %v\n", err)
 			os.Exit(2)
@@ -123,6 +124,19 @@ func main() {
 	}
 
 	runNDJSON(raw, ks, *headPath, *requireSigs)
+}
+
+// keyFiles is the repeatable --keys flag. An empty value adds nothing, as an
+// empty --keys did before the flag was repeatable.
+type keyFiles []string
+
+func (k *keyFiles) String() string { return strings.Join(*k, ",") }
+
+func (k *keyFiles) Set(v string) error {
+	if v != "" {
+		*k = append(*k, v)
+	}
+	return nil
 }
 
 // runEnvelope verifies a signed export envelope and returns the process exit

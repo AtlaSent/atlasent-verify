@@ -28,8 +28,13 @@ import (
 //   - Duplicate kids among loaded keys are an error.
 //
 // valid_from / valid_until are not enforced here: they apply at signing time,
-// which a key loader cannot see. They are reported through Skipped for
-// transparency, not used to filter.
+// which a key loader cannot see. They are not decoded and are not used to
+// filter.
+//
+// A document whose schema is atlasent-pq-verifier-keys/v1 never reaches this
+// parser (Parse routes it to parsePQJWKS); for every other document this
+// parser's behaviour, including refusing an active R3 key that is not
+// Ed25519, is unchanged.
 
 const jwksSchema = "atlasent-verifier-keys/v1"
 

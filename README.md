@@ -83,7 +83,7 @@ Arguments:
 - `--chain` — path to the audit export to verify (`-` for stdin). Accepts
   either an NDJSON audit chain or a signed export envelope; the shape is
   auto-detected (see "Signed export envelopes" below).
-- `--keys` — optional PEM file containing Ed25519 public keys keyed by
+- `--keys` — optional, repeatable. A PEM file containing Ed25519 public keys keyed by
   `key_version` (NDJSON mode) or `key_id` (envelope mode). If omitted, the
   CLI explicitly reports that signature verification was not performed. The
   PEM file may also hold ML-DSA-65 public keys (RFC 9881 SubjectPublicKeyInfo,
@@ -111,6 +111,29 @@ Arguments:
   This reads the file you downloaded. It does not check the file's cosign
   bundle (`atlasent-verifier-keys.json.bundle`). Verify that with `cosign`
   first if the copy did not come straight from `keys.atlasent.io`.
+
+  ML-DSA-65 keys for the post-quantum co-signature are published in a
+  separate file, `atlasent-pq-verifier-keys.json` (schema
+  `atlasent-pq-verifier-keys/v1`, JOSE `AKP` JWKs). They are never added to
+  `atlasent-verifier-keys.json`, because releases before ML-DSA support
+  refuse that file if it holds a non-Ed25519 audit key. Pass `--keys` more
+  than once to load both files:
+
+  ```bash
+  curl -sO https://keys.atlasent.io/.well-known/atlasent-verifier-keys.json
+  curl -sO https://keys.atlasent.io/.well-known/atlasent-pq-verifier-keys.json
+  atlasent-audit-verify --chain export.json \
+    --keys atlasent-verifier-keys.json \
+    --keys atlasent-pq-verifier-keys.json \
+    --require-signatures --require-ml-dsa
+  ```
+
+  The same rules apply to the post-quantum file: only `role: R3_audit`,
+  `revoked: false` keys load, its schema must be exactly
+  `atlasent-pq-verifier-keys/v1`, and `pub` must be the unpadded base64url
+  of exactly 1952 bytes. A file with no active key is an error. A `kid` may
+  appear in only one `--keys` file; a repeat is an error. Releases before
+  this one use only the last `--keys` given.
 - `--head` — optional trusted chain-head anchor obtained independently of the
   export (NDJSON mode only). Enables tail-truncation detection.
 - `--require-signatures` — strict-acceptance mode: fail (exit 1) instead of
