@@ -18,9 +18,9 @@ reproducible builds, and a weekly trust-chain canary are implemented.
 
 ## Choose your verification path
 
-- [AtlaSent Proof](https://console.atlasent.io/verify/audit) — browser-based evidence-package check; see the tool's stated scope.
-- This repository — standalone CLI, documented trust model and independently inspectable verification.
-- [Public verification material](https://github.com/AtlaSent/atlasent-keys) — verification keys and trust-root resources; validate the appropriate trust material for your environment.
+- [AtlaSent Proof](https://console.atlasent.io/verify/audit): browser-based evidence-package check; see the tool's stated scope.
+- This repository: a standalone CLI, documented trust model and independently inspectable verification.
+- [Public verification material](https://github.com/AtlaSent/atlasent-keys): verification keys and trust-root resources; validate the appropriate trust material for your environment.
 
 A valid signature and chain establish only the evidence properties that the verifier actually checks. They do not establish an unrecorded native effect, the truth of every input assertion, regulatory compliance, or an organization's complete control coverage.
 
@@ -80,10 +80,10 @@ atlasent-audit-verify \
 
 Arguments:
 
-- `--chain` — path to the audit export to verify (`-` for stdin). Accepts
+- `--chain`: path to the audit export to verify (`-` for stdin). Accepts
   either an NDJSON audit chain or a signed export envelope; the shape is
   auto-detected (see "Signed export envelopes" below).
-- `--keys` — optional, repeatable. A PEM file containing Ed25519 public keys keyed by
+- `--keys`: optional, repeatable. A PEM file containing Ed25519 public keys keyed by
   `key_version` (NDJSON mode) or `key_id` (envelope mode). If omitted, the
   CLI explicitly reports that signature verification was not performed. The
   PEM file may also hold ML-DSA-65 public keys (RFC 9881 SubjectPublicKeyInfo,
@@ -134,35 +134,35 @@ Arguments:
   of exactly 1952 bytes. A file with no active key is an error. A `kid` may
   appear in only one `--keys` file; a repeat is an error. Releases before
   this one use only the last `--keys` given.
-- `--head` — optional trusted chain-head anchor obtained independently of the
+- `--head`: optional trusted chain-head anchor obtained independently of the
   export (NDJSON mode only). Enables tail-truncation detection.
-- `--require-signatures` — strict-acceptance mode: fail (exit 1) instead of
+- `--require-signatures`: strict-acceptance mode: fail (exit 1) instead of
   warning when a signature can't be verified against a known key. Use this
   flag whenever verifier output is being kept as pilot or acceptance
-  evidence — a bare exit `0` without it does not by itself prove every
+  evidence: a bare exit `0` without it does not by itself prove every
   signature was checked.
-- `--require-ml-dsa` — post-quantum acceptance (envelope mode only; requires
+- `--require-ml-dsa`: post-quantum acceptance (envelope mode only; requires
   `--keys`): fail (exit 1) unless the export's optional ML-DSA-65 co-signature
   verifies against a trusted ML-DSA-65 key from `--keys`. An export with no
   co-signature, or one that verifies only against its own embedded key, fails.
-- `--bundle` — force signed-export-envelope verification, overriding
+- `--bundle`: force signed-export-envelope verification, overriding
   auto-detection.
-- `--json` — emit the machine-readable verification result as JSON (envelope
+- `--json`: emit the machine-readable verification result as JSON (envelope
   mode).
-- `--version` — prints the verifier version and supported chain-version
+- `--version`: prints the verifier version and supported chain-version
   information.
 
 Exit codes:
 
-- `0` — requested verification checks passed.
-- `1` — one or more verification findings were detected.
-- `2` — environment/input error such as a missing flag, unreadable file, or
+- `0`: requested verification checks passed.
+- `1`: one or more verification findings were detected.
+- `2`: environment/input error such as a missing flag, unreadable file, or
   malformed key/anchor input.
 
 ## Signed export envelopes
 
 `--chain` accepts a second input shape beyond a plain NDJSON audit chain: the
-**signed export envelope** produced by `v1-export-audit` — a single JSON
+**signed export envelope** produced by `v1-export-audit`: a single JSON
 object carrying multiple record arrays (`evaluations`, `verification_events`,
 `correlation_events`, and, from certification version 5 on, Evidence Archive
 disclosure/probe records), an embedded `public_key_pem`, and one outer
@@ -173,15 +173,15 @@ ever ambiguous.
 Envelope verification reports four independent layers rather than a single
 pass/fail:
 
-- **envelope integrity** — the outer signature, checked against a trusted key
+- **envelope integrity**: the outer signature, checked against a trusted key
   from `--keys` (or, absent `--keys`, only against the envelope's own
-  embedded key — reported as `verified_untrusted_key`, not a full pass);
-- **ledger integrity** — the `evaluations[]` entry-hash chain;
-- **correlation integrity** — whether `correlation_events[]` are internally
+  embedded key, reported as `verified_untrusted_key`, not a full pass);
+- **ledger integrity**: the `evaluations[]` entry-hash chain;
+- **correlation integrity**: whether `correlation_events[]` are internally
   coherent with the rest of the bundle (references resolve, lifecycle order
   is respected, no duplicates/conflicts); absence of correlation records is a
   clean pass, not a failure;
-- **archive integrity** — the same semantic-coherence treatment for Evidence
+- **archive integrity**: the same semantic-coherence treatment for Evidence
   Archive disclosure and integrity-probe records (certification version 5+).
 
 An envelope may also carry an optional **post-quantum co-signature**:
@@ -202,22 +202,22 @@ strip the co-signature and re-sign.
 Use `--json` to get this result as structured, machine-readable output. The
 full layer semantics, failure-code vocabulary, and org-binding reporting
 rules are specified in this repo's `CLAUDE.md` (and the linked verification
-contract docs) — this README only summarizes that envelope verification
+contract docs); this README only summarizes that envelope verification
 exists and how to invoke it.
 
 ## What the CLI verifies
 
 For supported audit-chain versions, the verifier checks:
 
-1. **Canonical form** — re-serialization matches the versioned byte contract.
-2. **Hash continuity** — each `entry_hash` recomputes from the prior digest and
+1. **Canonical form**: re-serialization matches the versioned byte contract.
+2. **Hash continuity**: each `entry_hash` recomputes from the prior digest and
    canonical payload.
-3. **Signatures** — Ed25519 signatures validate under the public key selected by
+3. **Signatures**: Ed25519 signatures validate under the public key selected by
    `key_version`, when keys are supplied.
-4. **Causal ordering** — sequence rules are enforced for each chain.
-5. **Genesis constraints** — version, sequence, and zero previous-hash rules are
+4. **Causal ordering**: sequence rules are enforced for each chain.
+5. **Genesis constraints**: version, sequence, and zero previous-hash rules are
    enforced.
-6. **Completeness with `--head`** — the computed chain head is compared with an
+6. **Completeness with `--head`**: the computed chain head is compared with an
    independently obtained anchor to detect tail truncation or substitution.
 
 The exact byte-level contract is public in
@@ -245,10 +245,10 @@ Supply `--head` with independently trusted state:
 
 The verifier distinguishes:
 
-- `truncation` — the verified head is below the anchor sequence;
-- `head_hash_mismatch` — the sequence matches but the head hash differs;
-- `anchor_org_missing` — an anchored organization has no verified entries;
-- `anchor_behind` — the export extends beyond the supplied anchor.
+- `truncation`: the verified head is below the anchor sequence;
+- `head_hash_mismatch`: the sequence matches but the head hash differs;
+- `anchor_org_missing`: an anchored organization has no verified entries;
+- `anchor_behind`: the export extends beyond the supplied anchor.
 
 Without `--head`, the CLI states that completeness was **not** checked. It never
 silently upgrades continuity into a completeness claim.
@@ -351,6 +351,6 @@ Sigstore/Cosign and GitHub's transparency infrastructure.
 
 ## License
 
-Apache-2.0 — see [`LICENSE`](LICENSE).
+Apache-2.0. See [`LICENSE`](LICENSE).
 
 Copyright (c) AtlaSent IP Holdings LLC
