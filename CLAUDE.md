@@ -4,6 +4,14 @@ Standalone, source-open CLI that independently validates an AtlaSent audit-chain
 per **ADR-020**. Read-only, no network, no database access. Specified by
 `atlasent-docs/architecture/specs/audit-chain-canonical-form.md` (currently v5).
 
+## Everything here is public (2026-11-29)
+
+This repository is public, and so are its pull requests, issues, comments, commit messages and branches. A pushed commit can't be taken back. Before writing any of them, follow AtlaSent's process for anything public (the internal runbook `PUBLIC_ACTIONS`):
+
+- Name no private AtlaSent repository, link no private workflow run, and state no fact about AtlaSent's own security practices, such as how many merges were reviewed. Keep those in internal records.
+- No customer or prospect name, personal data, credential, internal hostname, project ref or organization ID.
+- Releasing and publishing stay as this file describes.
+
 ## What this repo does
 
 `atlasent-audit-verify` is the offline audit chain verifier for AtlaSent evaluation
