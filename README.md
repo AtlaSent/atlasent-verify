@@ -30,7 +30,8 @@ A valid signature and chain establish only the evidence properties that the veri
 go build -o atlasent-audit-verify ./cmd/atlasent-audit-verify
 ```
 
-For a fully static build, use `CGO_ENABLED=0`.
+Requires Go 1.27 or later (the standard library's `crypto/mldsa` first ships
+in 1.27; see `go.mod`). For a fully static build, use `CGO_ENABLED=0`.
 
 ## Install a signed release
 
@@ -82,9 +83,14 @@ Arguments:
 - `--chain` — path to the audit export to verify (`-` for stdin). Accepts
   either an NDJSON audit chain or a signed export envelope; the shape is
   auto-detected (see "Signed export envelopes" below).
-- `--keys` — optional PEM file containing Ed25519 public keys keyed by
+- `--keys` — optional, repeatable. A PEM file containing Ed25519 public keys keyed by
   `key_version` (NDJSON mode) or `key_id` (envelope mode). If omitted, the
-  CLI explicitly reports that signature verification was not performed.
+  CLI explicitly reports that signature verification was not performed. The
+  PEM file may also hold ML-DSA-65 public keys (RFC 9881 SubjectPublicKeyInfo,
+  `kid` = the envelope's `ml_dsa_key_id`) for the optional post-quantum
+  co-signature; a `kid` names exactly one key of one algorithm. Releases
+  before ML-DSA support refuse a PEM file containing an ML-DSA key, so keep
+  those keys in a separate file if you also run an older release.
   `--keys` also accepts AtlaSent's published trust root directly, with no
   conversion:
 
@@ -105,6 +111,29 @@ Arguments:
   This reads the file you downloaded. It does not check the file's cosign
   bundle (`atlasent-verifier-keys.json.bundle`). Verify that with `cosign`
   first if the copy did not come straight from `keys.atlasent.io`.
+
+  ML-DSA-65 keys for the post-quantum co-signature are published in a
+  separate file, `atlasent-pq-verifier-keys.json` (schema
+  `atlasent-pq-verifier-keys/v1`, JOSE `AKP` JWKs). They are never added to
+  `atlasent-verifier-keys.json`, because releases before ML-DSA support
+  refuse that file if it holds a non-Ed25519 audit key. Pass `--keys` more
+  than once to load both files:
+
+  ```bash
+  curl -sO https://keys.atlasent.io/.well-known/atlasent-verifier-keys.json
+  curl -sO https://keys.atlasent.io/.well-known/atlasent-pq-verifier-keys.json
+  atlasent-audit-verify --chain export.json \
+    --keys atlasent-verifier-keys.json \
+    --keys atlasent-pq-verifier-keys.json \
+    --require-signatures --require-ml-dsa
+  ```
+
+  The same rules apply to the post-quantum file: only `role: R3_audit`,
+  `revoked: false` keys load, its schema must be exactly
+  `atlasent-pq-verifier-keys/v1`, and `pub` must be the unpadded base64url
+  of exactly 1952 bytes. A file with no active key is an error. A `kid` may
+  appear in only one `--keys` file; a repeat is an error. Releases before
+  this one use only the last `--keys` given.
 - `--head` — optional trusted chain-head anchor obtained independently of the
   export (NDJSON mode only). Enables tail-truncation detection.
 - `--require-signatures` — strict-acceptance mode: fail (exit 1) instead of
@@ -112,6 +141,10 @@ Arguments:
   flag whenever verifier output is being kept as pilot or acceptance
   evidence — a bare exit `0` without it does not by itself prove every
   signature was checked.
+- `--require-ml-dsa` — post-quantum acceptance (envelope mode only; requires
+  `--keys`): fail (exit 1) unless the export's optional ML-DSA-65 co-signature
+  verifies against a trusted ML-DSA-65 key from `--keys`. An export with no
+  co-signature, or one that verifies only against its own embedded key, fails.
 - `--bundle` — force signed-export-envelope verification, overriding
   auto-detection.
 - `--json` — emit the machine-readable verification result as JSON (envelope
@@ -150,6 +183,21 @@ pass/fail:
   clean pass, not a failure;
 - **archive integrity** — the same semantic-coherence treatment for Evidence
   Archive disclosure and integrity-probe records (certification version 5+).
+
+An envelope may also carry an optional **post-quantum co-signature**:
+ML-DSA-65 (FIPS 204) in three top-level fields, `ml_dsa_key_id`,
+`ml_dsa_public_key` and `ml_dsa_signature`, all present or all absent. The
+ML-DSA signature covers the envelope minus both signatures; the Ed25519
+signature is computed last and covers the ML-DSA fields, so verifiers that
+predate the co-signature keep verifying Ed25519 unchanged, and stripping the
+co-signature breaks Ed25519. Its verdict is reported on its own line and as
+`pq_signature_integrity` in `--json`: `verified` (trusted key from `--keys`),
+`verified_untrusted_key` (embedded key only), `invalid`, or `absent`. A
+co-signature that is present but does not verify, or is incomplete or
+malformed, always fails the run. An absent one fails only under
+`--require-ml-dsa`; use that flag once your trust material includes the
+ML-DSA-65 key, because without it an adversary able to forge Ed25519 could
+strip the co-signature and re-sign.
 
 Use `--json` to get this result as structured, machine-readable output. The
 full layer semantics, failure-code vocabulary, and org-binding reporting
