@@ -134,9 +134,11 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
-          if [ -n "${{ inputs.release_tag }}" ]; then
-            TAG="${{ inputs.release_tag }}"
+          set -euo pipefail
+          if [ -n "$REQUESTED_TAG" ]; then
+            TAG="$REQUESTED_TAG"
             echo "Using operator-specified tag: $TAG"
           else
             TAG=$(gh release list --limit 100 --json tagName \
@@ -150,6 +152,10 @@ jobs:
             fi
             echo "Latest release: $TAG"
           fi
+          if [[ ! "$TAG" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]]; then
+            echo "::error::Invalid release tag"
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
@@ -157,6 +163,7 @@ jobs:
         if: steps.release.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           mkdir -p /tmp/released
           # Run from the checkout (a real git repo) and use --dir instead of
@@ -166,7 +173,7 @@ jobs:
           # "fatal: not a git repository", cascading into three
           # false-failure downstream checks that never got real artifacts to
           # verify (root cause of the canary's 2026-08-10/17/24 failures).
-          gh release download "${{ steps.release.outputs.tag }}" \
+          gh release download "$RELEASE_TAG" \
             --dir /tmp/released \
             --pattern 'atlasent-audit-verify-*-linux-amd64' \
             --pattern 'atlasent-audit-verify-*-linux-amd64.sig' \
@@ -215,6 +222,88 @@ jobs:
           chmod +x "$BIN"
           "./$BIN" --version
           echo "::notice::Released binary executes and reports version."
+
+      - name: Verify actual released binary against synthetic consumer fixtures
+        id: released_fixture
+        if: steps.release.outputs.skip != 'true'
+        working-directory: /tmp/released
+        run: |
+          set -euo pipefail
+          BIN=$(ls atlasent-audit-verify-*-linux-amd64 | grep -v '\.\(sig\|pem\|sha256\) Always uploaded so
+      # operators triaging a red run have diagnostic context.
+      # ----------------------------------------------------------------
+      - name: Write canary evidence record
+        if: ${{ always() }}
+        run: |
+          mkdir -p /tmp/canary-evidence
+          cat > /tmp/canary-evidence/canary-record.md <<EOF
+          # audit-verify canary — ${GITHUB_RUN_ID}
+
+          Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          Timestamp (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
+          Triggered by: ${GITHUB_EVENT_NAME}
+          Commit: ${GITHUB_SHA}
+
+          ## Steps executed
+
+          - Source build (current main): ${{ steps.build.outcome }}
+          - Golden-fixture verification: ${{ steps.golden.outcome }}
+          - Release-signature check self-test: ${{ steps.signature_selftest.outcome }}
+          - Trust-chain verification: ${{ steps.release.outputs.skip == 'true' && 'skipped (no release tag yet)' || (steps.verify_binary.outcome == 'success' && steps.verify_checksums.outcome == 'success' && 'success' || format('binary={0} checksums={1}', steps.verify_binary.outcome, steps.verify_checksums.outcome)) }}
+          - Released-binary fixture acceptance: ${{ steps.release.outputs.skip == 'true' && 'skipped' || steps.released_fixture.outcome }}
+          - Released-binary smoke test: ${{ steps.release.outputs.skip == 'true' && 'skipped' || steps.smoke.outcome }}
+
+          ## Release verified (if any)
+
+          Tag: ${{ steps.release.outputs.tag || '(none yet)' }}
+          Skipped: ${{ steps.release.outputs.skip || 'false' }}
+
+          ## Current-source build SHA-256
+
+          $(cat /tmp/current-build.sha256 2>/dev/null || echo '(build did not complete)')
+
+          ## Outcome
+
+          Job status: ${{ job.status }}
+
+          See AtlaSent's internal external-audit-verify proof runbook
+          for the human quarterly proof procedure that this canary
+          supplements.
+          EOF
+          cat /tmp/canary-evidence/canary-record.md
+          cp /tmp/current-build.sha256 /tmp/canary-evidence/ 2>/dev/null || true
+
+      - name: Upload canary evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: audit-verify-canary-${{ github.run_id }}
+          path: /tmp/canary-evidence/
+          retention-days: 90
+ | head -1)
+          FIXTURE="$GITHUB_WORKSPACE/testdata/parity"
+          "./$BIN" --chain "$FIXTURE/chain.ndjson" --keys "$FIXTURE/keys.pem" --head "$FIXTURE/head.json" --require-signatures
+          python3 - "$FIXTURE/chain.ndjson" <<'PY'
+          import json, sys
+          from pathlib import Path
+          rows = Path(sys.argv[1]).read_text().splitlines()
+          assert len(rows) > 1
+          first = json.loads(rows[0])
+          first["payload"]["risk_score"] = first["payload"]["risk_score"] + 1
+          Path("tampered.ndjson").write_text(json.dumps(first) + "\n" + "\n".join(rows[1:]) + "\n")
+          Path("truncated.ndjson").write_text("\n".join(rows[:-1]) + "\n")
+          PY
+          for fixture in tampered truncated; do
+            set +e
+            "./$BIN" --chain "$fixture.ndjson" --keys "$FIXTURE/keys.pem" --head "$FIXTURE/head.json" --require-signatures
+            status=$?
+            set -e
+            if [ "$status" -ne 1 ]; then
+              echo "::error::Expected verification rejection (exit 1) for $fixture; got $status"
+              exit 1
+            fi
+          done
+          echo "::notice::Signed released binary accepts valid synthetic evidence and rejects tampering and truncation."
 
       # ----------------------------------------------------------------
       # Step 5: Publish the canary evidence. Always uploaded so
