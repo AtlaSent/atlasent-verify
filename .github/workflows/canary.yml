@@ -229,58 +229,7 @@ jobs:
         working-directory: /tmp/released
         run: |
           set -euo pipefail
-          BIN=$(ls atlasent-audit-verify-*-linux-amd64 | grep -v '\.\(sig\|pem\|sha256\) Always uploaded so
-      # operators triaging a red run have diagnostic context.
-      # ----------------------------------------------------------------
-      - name: Write canary evidence record
-        if: ${{ always() }}
-        run: |
-          mkdir -p /tmp/canary-evidence
-          cat > /tmp/canary-evidence/canary-record.md <<EOF
-          # audit-verify canary — ${GITHUB_RUN_ID}
-
-          Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
-          Timestamp (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
-          Triggered by: ${GITHUB_EVENT_NAME}
-          Commit: ${GITHUB_SHA}
-
-          ## Steps executed
-
-          - Source build (current main): ${{ steps.build.outcome }}
-          - Golden-fixture verification: ${{ steps.golden.outcome }}
-          - Release-signature check self-test: ${{ steps.signature_selftest.outcome }}
-          - Trust-chain verification: ${{ steps.release.outputs.skip == 'true' && 'skipped (no release tag yet)' || (steps.verify_binary.outcome == 'success' && steps.verify_checksums.outcome == 'success' && 'success' || format('binary={0} checksums={1}', steps.verify_binary.outcome, steps.verify_checksums.outcome)) }}
-          - Released-binary fixture acceptance: ${{ steps.release.outputs.skip == 'true' && 'skipped' || steps.released_fixture.outcome }}
-          - Released-binary smoke test: ${{ steps.release.outputs.skip == 'true' && 'skipped' || steps.smoke.outcome }}
-
-          ## Release verified (if any)
-
-          Tag: ${{ steps.release.outputs.tag || '(none yet)' }}
-          Skipped: ${{ steps.release.outputs.skip || 'false' }}
-
-          ## Current-source build SHA-256
-
-          $(cat /tmp/current-build.sha256 2>/dev/null || echo '(build did not complete)')
-
-          ## Outcome
-
-          Job status: ${{ job.status }}
-
-          See AtlaSent's internal external-audit-verify proof runbook
-          for the human quarterly proof procedure that this canary
-          supplements.
-          EOF
-          cat /tmp/canary-evidence/canary-record.md
-          cp /tmp/current-build.sha256 /tmp/canary-evidence/ 2>/dev/null || true
-
-      - name: Upload canary evidence
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: audit-verify-canary-${{ github.run_id }}
-          path: /tmp/canary-evidence/
-          retention-days: 90
- | head -1)
+          BIN=$(ls atlasent-audit-verify-*-linux-amd64 | grep -v '\.\(sig\|pem\|sha256\)$' | head -1)
           FIXTURE="$GITHUB_WORKSPACE/testdata/parity"
           "./$BIN" --chain "$FIXTURE/chain.ndjson" --keys "$FIXTURE/keys.pem" --head "$FIXTURE/head.json" --require-signatures
           python3 - "$FIXTURE/chain.ndjson" <<'PY'
@@ -327,6 +276,7 @@ jobs:
           - Golden-fixture verification: ${{ steps.golden.outcome }}
           - Release-signature check self-test: ${{ steps.signature_selftest.outcome }}
           - Trust-chain verification: ${{ steps.release.outputs.skip == 'true' && 'skipped (no release tag yet)' || (steps.verify_binary.outcome == 'success' && steps.verify_checksums.outcome == 'success' && 'success' || format('binary={0} checksums={1}', steps.verify_binary.outcome, steps.verify_checksums.outcome)) }}
+          - Released-binary fixture acceptance: ${{ steps.release.outputs.skip == 'true' && 'skipped' || steps.released_fixture.outcome }}
           - Released-binary smoke test: ${{ steps.release.outputs.skip == 'true' && 'skipped' || steps.smoke.outcome }}
 
           ## Release verified (if any)
