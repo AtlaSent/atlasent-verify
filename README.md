@@ -1,6 +1,8 @@
 # atlasent-audit-verify
 
 Standalone, source-open CLI that independently validates an AtlaSent audit-chain export.
+AtlaSent is authorization infrastructure for consequential actions; see
+[atlasent.io](https://www.atlasent.io).
 
 This repository contains the verifier source, its tests, signed release workflow,
 and the public verification contract. A customer, auditor, or security reviewer
@@ -40,6 +42,11 @@ Download the binary for your platform from the
 page and verify it before use. Release artifacts are signed with Sigstore Cosign
 using GitHub Actions OIDC, so no long-lived AtlaSent release-signing key is
 required.
+
+The latest signed release, `v0.1.0`, predates the hash form that current
+AtlaSent exports use, so it can report `hash_mismatch` on a genuine,
+unaltered current export. Until a newer signed release is published, build
+from source (see [Build](#build)) to verify a current export.
 
 Example:
 
@@ -112,12 +119,13 @@ Arguments:
   bundle (`atlasent-verifier-keys.json.bundle`). Verify that with `cosign`
   first if the copy did not come straight from `keys.atlasent.io`.
 
-  ML-DSA-65 keys for the post-quantum co-signature are published in a
+  ML-DSA-65 keys for the post-quantum co-signature belong in a
   separate file, `atlasent-pq-verifier-keys.json` (schema
   `atlasent-pq-verifier-keys/v1`, JOSE `AKP` JWKs). They are never added to
   `atlasent-verifier-keys.json`, because releases before ML-DSA support
-  refuse that file if it holds a non-Ed25519 audit key. Pass `--keys` more
-  than once to load both files:
+  refuse that file if it holds a non-Ed25519 audit key. `keys.atlasent.io`
+  does not serve this file yet, so the commands below do not work until it
+  does. Pass `--keys` more than once to load both files:
 
   ```bash
   curl -sO https://keys.atlasent.io/.well-known/atlasent-verifier-keys.json
@@ -345,7 +353,7 @@ bytes covered by the hash requires a versioned contract change.
 ## Public verification material
 
 Published verifier keys, revocations, and trust-root material live in the public
-[`atlasent-keys`](https://github.com/Atlasent/atlasent-keys)
+[`atlasent-keys`](https://github.com/AtlaSent/atlasent-keys)
 repository. Release-artifact authenticity is separately verifiable through
 Sigstore/Cosign and GitHub's transparency infrastructure.
 
