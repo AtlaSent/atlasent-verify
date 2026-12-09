@@ -34,7 +34,8 @@ For a fully static build, set `CGO_ENABLED=0`.
 - Read [`CLAUDE.md`](CLAUDE.md) first — it is the authoritative spec for what
   this tool verifies, the two accepted input shapes (NDJSON chain vs. signed
   export envelope), and several invariants that are easy to violate by
-  accident (e.g. `engine_version` must never enter the hash computation).
+  accident (e.g. the current and legacy `engine_version` hash forms must
+  both keep verifying).
 - **Canonical-form changes are chain-version bumps, not bug fixes.** Do not
   edit `internal/canonical/canonical.go` or a golden test value to make a
   failing test pass — if the byte contract genuinely needs to change, that

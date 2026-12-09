@@ -58,9 +58,10 @@ A PEM `--keys` file is flat: `kid -> public key`, nothing more. It
 carries no revocation field, no validity window, and no distinction between
 a production key and any other key an operator happened to include.
 
-`--keys` also accepts the published trust-root files directly
-(`atlasent-verifier-keys.json` for Ed25519, `atlasent-pq-verifier-keys.json`
-for ML-DSA-65) and may be given more than once. From those files only
+`--keys` also accepts the trust-root key files directly
+(`atlasent-verifier-keys.json` for Ed25519, published at `keys.atlasent.io`;
+`atlasent-pq-verifier-keys.json` for ML-DSA-65, not yet published there) and
+may be given more than once. From those files only
 non-revoked `R3_audit` keys are loaded, and a `kid` may appear in only one of
 the files supplied. Validity windows are still not checked. The paragraphs
 below apply in full to PEM files.

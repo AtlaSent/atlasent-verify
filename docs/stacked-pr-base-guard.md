@@ -5,8 +5,8 @@
 Merging a child PR into its parent's branch does **not** put the child on `main`. If
 the parent was already merged (and especially if its branch is then deleted), the
 child can show a successful merge while its commits are unreachable from `main`.
-That was the loss pattern in #1713–#1716: the parent landed first and the remaining
-PRs continued to merge into an intermediate branch that no longer delivered them.
+That is the loss pattern this guard prevents: the parent lands first and the remaining
+PRs continue to merge into an intermediate branch that no longer delivers them.
 
 ## Guard and algorithm
 
