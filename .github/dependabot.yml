@@ -1,0 +1,19 @@
+# Weekly version updates. Third-party actions are pinned to full commit SHAs
+# (with the release tag in a comment); Dependabot proposes the new SHA and tag
+# together, so a pin is updated by a reviewed pull request, never silently.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

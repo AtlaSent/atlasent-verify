@@ -214,7 +214,7 @@ jobs:
           cat CHECKSUMS.txt
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
         with:
           cosign-release: 'v2.4.0'
 
@@ -246,7 +246,7 @@ jobs:
             CHECKSUMS.txt
 
       - name: Generate SBOM (CycloneDX)
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
           path: .
           format: cyclonedx-json
@@ -279,7 +279,7 @@ jobs:
             dist/atlasent-audit-verify-*-windows-amd64.exe
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: atlasent-audit-verify ${{ steps.version.outputs.label }}
           # Use the already-derived version label, not github.ref_name, for
