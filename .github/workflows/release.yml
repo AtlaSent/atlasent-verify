@@ -78,7 +78,7 @@ jobs:
       pull-requests: read
       statuses: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       # Before anything else: refuse unless the dispatcher (and anyone
       # re-running this attempt) is on .github/production-dispatchers.json.
       - name: Production dispatcher must be on the allowlist
@@ -119,14 +119,14 @@ jobs:
             arch: amd64
             ext: '.exe'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # Before anything else: refuse unless the dispatcher (and anyone
       # re-running this attempt) is on .github/production-dispatchers.json.
       - name: Production dispatcher must be on the allowlist
         uses: ./.github/actions/production-dispatcher-check
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -174,7 +174,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # Before anything else: refuse unless the dispatcher (and anyone
       # re-running this attempt) is on .github/production-dispatchers.json.
@@ -191,7 +191,7 @@ jobs:
           fi
 
       - name: Download all build artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           path: dist
           pattern: build-*
@@ -214,7 +214,7 @@ jobs:
           cat CHECKSUMS.txt
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: 'v2.4.0'
 
@@ -246,7 +246,7 @@ jobs:
             CHECKSUMS.txt
 
       - name: Generate SBOM (CycloneDX)
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
           format: cyclonedx-json
@@ -269,7 +269,7 @@ jobs:
         # GitHub-native build provenance for each released binary. Records a
         # signed attestation in the repo's attestation store; verifiable with:
         #   gh attestation verify <binary> --repo AtlaSent/atlasent-verify
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/atlasent-audit-verify-*-linux-amd64
@@ -279,7 +279,7 @@ jobs:
             dist/atlasent-audit-verify-*-windows-amd64.exe
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           name: atlasent-audit-verify ${{ steps.version.outputs.label }}
           # Use the already-derived version label, not github.ref_name, for
