@@ -77,6 +77,7 @@ jobs:
       contents: read
       pull-requests: read
       statuses: write
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       # Before anything else: refuse unless the dispatcher (and anyone
