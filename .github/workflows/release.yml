@@ -280,7 +280,7 @@ jobs:
             dist/atlasent-audit-verify-*-windows-amd64.exe
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           name: atlasent-audit-verify ${{ steps.version.outputs.label }}
           # Use the already-derived version label, not github.ref_name, for
